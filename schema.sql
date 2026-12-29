@@ -105,6 +105,7 @@ create table if not exists suggestions (
   base_version int not null,
   section text not null,
   body text not null,
+  ai jsonb not null default '{}',
   status text not null default 'open' check (status in ('open','used','dismissed')),
   created_by uuid not null references users(id),
   created_at timestamptz not null default now()

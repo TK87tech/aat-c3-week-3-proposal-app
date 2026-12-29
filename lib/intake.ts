@@ -1,6 +1,8 @@
 import { z } from 'zod';
 
-const t = (max: number) => z.string().trim().max(max).default('');
+const t = (max: number) => z.string().trim().max(max).refine((s) => !s.includes('\0'), 'This contains a character that cannot be saved. Type it again, or paste it as plain text.').default('');
+/** One line only: a line break in a name or an address could change the email it is printed in. Text direction marks can make an address look like another one. */
+const line = (max: number) => z.string().trim().max(max).refine((s) => !/[\p{Cc}\u2028\u2029\u202a-\u202e\u2066-\u2069]/u.test(s), 'Use one line only, without tabs or hidden characters.').default('');
 
 /**
  * Numbers are read exactly as typed or refused. Never guess: "6000,50" could mean 6,000.50 or 600,050.
@@ -20,11 +22,11 @@ const whole = number(/^[1-9]\d{0,3}$/, 'Type a whole number, like 4. For half we
 export const CURRENCIES = ['USD', 'GBP', 'EUR', 'NGN', 'THB', 'AUD', 'CAD', 'ZAR', 'KES', 'GHS'] as const;
 
 export const IntakeSchema = z.object({
-  client_name: t(120),
-  client_email: t(200),
-  company_name: t(160),
-  date_of_call: t(10),
-  salesperson_name: t(120),
+  client_name: line(120),
+  client_email: line(200),
+  company_name: line(160),
+  date_of_call: line(10),
+  salesperson_name: line(120),
   client_needs_summary: t(4000),
   project_scope: t(4000),
   goals_and_objectives: t(4000),
@@ -42,7 +44,7 @@ export const IntakeSchema = z.object({
   pricing_notes: t(1500),
   private_budget: t(200),
   supporting_material: t(30000),
-  supporting_name: t(200),
+  supporting_name: line(200),
 });
 export type Intake = z.infer<typeof IntakeSchema>;
 

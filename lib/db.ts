@@ -41,15 +41,21 @@ export async function q<T = Record<string, unknown>>(sql: string, args: unknown[
 
 export async function tx<T>(fn: (c: PoolClient) => Promise<T>): Promise<T> {
   const c = await pool().connect();
+  // While we hold the connection the pool does not listen to it. Without a listener, a lost connection would stop the whole app.
+  let dead: Error | undefined;
+  const onError = (e: Error) => { dead ??= e; console.error(JSON.stringify({ at: 'db_transaction', message: e.message })); };
+  c.on('error', onError);
   try {
     await c.query('begin');
     const out = await fn(c);
     await c.query('commit');
     return out;
   } catch (e) {
-    await c.query('rollback').catch(() => {});
+    await c.query('rollback').catch((x: Error) => { dead ??= x; });
     throw e;
   } finally {
-    c.release();
+    // A dead connection is thrown away, never given to the next person. Its listener stays, in case it reports again.
+    if (dead) c.release(dead);
+    else { c.release(); c.off('error', onError); }
   }
 }

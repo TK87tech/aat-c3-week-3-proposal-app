@@ -76,7 +76,7 @@ async function ask<T>(model: Model, request: AiRequest, schema: z.ZodType<T>): P
   throw new AppError(502, 'The proposal text could not be written after two tries. Nothing was changed. Try again, or write the sections by hand.', 'ai_failed', { reason: problem });
 }
 
-function stopIfMissing(i: Intake) {
+export function stopIfMissing(i: Intake) {
   const gaps = findGaps(i).filter((g) => g.level === 'write');
   if (gaps.length) throw new AppError(422, `Before a draft can be written: ${gaps.map((g) => g.question).join(' ')}`, 'missing_information', { gaps });
 }
