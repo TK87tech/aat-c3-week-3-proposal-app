@@ -1,7 +1,21 @@
 import { z } from 'zod';
 
 const t = (max: number) => z.string().trim().max(max).default('');
-const n = z.preprocess((v) => (v === '' || v === undefined || v === null ? null : Number(String(v).replace(/,/g, ''))), z.number().positive().max(1e10).nullable()).default(null);
+
+/**
+ * Numbers are read exactly as typed or refused. Never guess: "6000,50" could mean 6,000.50 or 600,050.
+ * Supported: 6000, 6,000, 6,000.50. Commas separate thousands, a point separates cents.
+ */
+const number = (pattern: RegExp, help: string) => z.union([z.string(), z.number(), z.null()]).default('').transform((v, ctx): number | null => {
+  if (v === null) return null;
+  const text = String(v).trim();
+  if (text === '') return null;
+  const value = pattern.test(text) ? Number(text.replace(/,/g, '')) : NaN;
+  if (!(value > 0) || value > 1e10) { ctx.addIssue({ code: 'custom', message: `"${text.slice(0, 40)}" is not clear. ${help}` }); return z.NEVER; }
+  return value;
+});
+const amount = number(/^(?:0|[1-9]\d*|[1-9]\d{0,2}(?:,\d{3})+)(?:\.\d{1,2})?$/, 'Type the amount like 6000 or 6,000.50, without a currency sign.');
+const whole = number(/^[1-9]\d{0,3}$/, 'Type a whole number, like 4. For half weeks, use days.');
 
 export const CURRENCIES = ['USD', 'GBP', 'EUR', 'NGN', 'THB', 'AUD', 'CAD', 'ZAR', 'KES', 'GHS'] as const;
 
@@ -16,15 +30,15 @@ export const IntakeSchema = z.object({
   goals_and_objectives: t(4000),
   recommended_services: t(4000),
   timeline_status: z.enum(['', 'agreed', 'not_agreed']).default(''),
-  timeline_min: n,
-  timeline_max: n,
-  timeline_unit: z.enum(['days', 'weeks', 'months']).default('weeks'),
+  timeline_min: whole,
+  timeline_max: whole,
+  timeline_unit: z.enum(['', 'days', 'weeks', 'months']).default(''),
   timeline_notes: t(1500),
   pricing_status: z.enum(['', 'agreed', 'not_agreed']).default(''),
-  fee_basis: z.enum(['one_time', 'monthly', 'hourly']).default('one_time'),
-  fee_min: n,
-  fee_max: n,
-  currency: z.enum(CURRENCIES).default('USD'),
+  fee_basis: z.enum(['', 'one_time', 'monthly', 'hourly']).default(''),
+  fee_min: amount,
+  fee_max: amount,
+  currency: z.enum(['', ...CURRENCIES]).default(''),
   pricing_notes: t(1500),
   private_budget: t(200),
   supporting_material: t(30000),
@@ -38,6 +52,9 @@ const VAGUE = /^(tb[cda]|n\/?a|none|nil|unknown|asap|soon|later|not sure|pending
 export const isVague = (s: string) => !s.trim() || VAGUE.test(s.trim());
 export const isEmail = (s: string) => /^[^\s@<>,;"]+@[^\s@<>,;"]+\.[a-z]{2,}$/i.test(s);
 const isDate = (s: string) => /^\d{4}-\d{2}-\d{2}$/.test(s) && !Number.isNaN(Date.parse(s)) && new Date(s).toISOString().slice(0, 10) === s;
+
+/** Today's date where the sales team works. */
+const localDay = (d: Date) => new Intl.DateTimeFormat('en-CA', { timeZone: process.env.APP_TIMEZONE || 'Africa/Lagos', year: 'numeric', month: '2-digit', day: '2-digit' }).format(d);
 
 /** What is missing or too vague to use. "write" stops the draft, "submit" stops approval. */
 export function findGaps(i: Intake, today = new Date()): Gap[] {
@@ -58,13 +75,16 @@ export function findGaps(i: Intake, today = new Date()): Gap[] {
   }
   if (!isEmail(i.client_email)) add('client_email', 'Client email', i.client_email ? `"${i.client_email}" is not a complete email address.` : 'Where should the approved proposal be sent?', 'submit');
   if (!isDate(i.date_of_call)) add('date_of_call', 'Date of call', 'When did the call take place?', 'submit');
-  else if (Date.parse(i.date_of_call) > today.getTime() + 864e5) add('date_of_call', 'Date of call', 'The call date is in the future. Is it correct?', 'submit');
+  else if (i.date_of_call > localDay(today)) add('date_of_call', 'Date of call', 'The call date is in the future. Is it correct?', 'submit');
   if (isVague(i.salesperson_name)) add('salesperson_name', 'Salesperson', 'Whose name goes on the proposal?', 'submit');
   if (i.timeline_status === '') add('timeline_min', 'Timeline', 'How long will the work take? If it is not agreed, choose "Not agreed yet".', 'submit');
   if (i.timeline_status === 'agreed' && !i.timeline_min) add('timeline_min', 'Timeline', 'The timeline is marked as agreed, but no length is given.', 'submit');
+  if (i.timeline_status === 'agreed' && !i.timeline_unit) add('timeline_unit', 'Timeline', 'Is the timeline in days, weeks or months?', 'submit');
   if (i.timeline_min && i.timeline_max && i.timeline_max < i.timeline_min) add('timeline_max', 'Timeline', 'The longest time is shorter than the shortest time.', 'submit');
   if (i.pricing_status === '') add('fee_min', 'Price', 'What price was discussed? If it is not agreed, choose "Not agreed yet".', 'submit');
   if (i.pricing_status === 'agreed' && !i.fee_min) add('fee_min', 'Price', 'The price is marked as agreed, but no amount is given.', 'submit');
+  if (i.pricing_status === 'agreed' && !i.currency) add('currency', 'Price', 'Which currency is the price in?', 'submit');
+  if (i.pricing_status === 'agreed' && !i.fee_basis) add('fee_basis', 'Price', 'Is this a one-time fee, a monthly fee or an hourly rate?', 'submit');
   if (i.fee_min && i.fee_max && i.fee_max < i.fee_min) add('fee_max', 'Price', 'The highest price is lower than the lowest price.', 'submit');
   return gaps;
 }

@@ -25,7 +25,7 @@ create table if not exists login_failures (
 
 create table if not exists proposals (
   id uuid primary key default gen_random_uuid(),
-  ref text not null unique default ('KT-' || lpad(nextval('proposal_ref_seq')::text, 4, '0')),
+  ref text not null unique default ('KT-' || to_char(nextval('proposal_ref_seq'), 'FM999999990000')),
   created_by uuid not null references users(id),
   status text not null default 'draft' check (status in ('draft','submitted','changes_requested','approved')),
   current_version int not null default 1,

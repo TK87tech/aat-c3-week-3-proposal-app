@@ -1,4 +1,20 @@
-import { Pool, type PoolClient } from 'pg';
+import { Pool, type PoolClient, type PoolConfig } from 'pg';
+
+/**
+ * Remote databases must prove who they are: the certificate is always verified.
+ * Settings inside the address (sslmode, host and so on) would override ours, so they are dropped.
+ * Supabase signs with its own authority. Its certificate goes in DATABASE_CA_CERT.
+ */
+export function dbConfig(address: string): PoolConfig {
+  let u: URL;
+  try { u = new URL(address); } catch { throw new Error('DATABASE_URL is not a valid address'); }
+  if (!/^postgres(ql)?:$/.test(u.protocol) || !u.hostname) throw new Error('DATABASE_URL is not a valid Postgres address');
+  u.search = ''; u.hash = '';
+  const host = u.hostname.replace(/^\[|\]$/g, '');
+  const local = ['localhost', '127.0.0.1', '::1'].includes(host);
+  const ca = process.env.DATABASE_CA_CERT?.replace(/\\n/g, '\n').trim();
+  return { connectionString: u.toString(), ssl: local ? false : { rejectUnauthorized: true, servername: host, ...(ca ? { ca } : {}) } };
+}
 
 const g = globalThis as unknown as { __pool?: Pool };
 
@@ -6,13 +22,11 @@ export function pool(): Pool {
   if (!g.__pool) {
     const url = process.env.DATABASE_URL;
     if (!url) throw new Error('DATABASE_URL is not set');
-    const local = /localhost|127\.0\.0\.1/.test(url);
     g.__pool = new Pool({
-      connectionString: url,
+      ...dbConfig(url),
       max: 5,
       connectionTimeoutMillis: 6000,
       idleTimeoutMillis: 10000,
-      ssl: local ? undefined : { rejectUnauthorized: false },
     });
     g.__pool.on('error', (e) => console.error(JSON.stringify({ at: 'db_pool', message: e.message })));
   }
