@@ -1,0 +1,11 @@
+node_modules/
+.next/
+.env
+.env.*
+!.env.example
+*.log
+.vercel
+next-env.d.ts
+# Private working notes, not for the public repository
+CLAUDE.md
+CLAUDE.local.md
